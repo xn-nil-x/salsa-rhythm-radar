@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { ClockMode, ConfidenceLevel } from '../audio/analysis-engine';
 import type { AccumDisplay } from '../accumulate/folded';
+import type { OdfKind } from '../dsp/features';
 import type { SourceKind } from '../audio/audio-engine';
 import { DEFAULT_VISIBLE, type ClaveChoice, type LayerId } from '../viz/layers';
 import type { HitTarget } from '../viz/radar-renderer';
@@ -36,6 +37,8 @@ export interface Settings {
   };
   demo: { bpm: number; jitterMs: number; dropProb: number; noiseDb: number; volume: number };
   theme: Theme;
+  /** Experimental analysis options (docs/research/ONSETS.md). */
+  analysis: { odf: OdfKind; hopMode: 'normal' | 'fine'; tracker: 'fold' | 'barpointer' };
   /** Animated leader footwork panel under the dial. */
   showFootwork: boolean;
   /** Settings schema version (for migrations of stored settings). */
@@ -59,6 +62,7 @@ export const DEFAULT_SETTINGS: Settings = {
   spec: { render: 'phosphor', display: 'power', scale: 'log', r0: 0.2, fmax: 5000, dbRange: 60, showRings: true },
   demo: { bpm: 180, jitterMs: 0, dropProb: 0, noiseDb: -120, volume: 0.8 },
   theme: 'auto',
+  analysis: { odf: 'bands3', hopMode: 'normal', tracker: 'fold' },
   showFootwork: true,
   version: SETTINGS_VERSION,
 };
@@ -83,6 +87,7 @@ function load(): Settings {
       clave: { ...DEFAULT_SETTINGS.clave, ...s.clave },
       spec: { ...DEFAULT_SETTINGS.spec, ...s.spec },
       demo: { ...DEFAULT_SETTINGS.demo, ...s.demo },
+      analysis: { ...DEFAULT_SETTINGS.analysis, ...s.analysis },
     };
   } catch {
     return DEFAULT_SETTINGS;

@@ -6,6 +6,7 @@ import { t } from '../i18n';
 import type { ClaveFamily } from '../rhythm/library';
 import type { ClaveDirection } from '../rhythm/types';
 import type { AccumDisplay } from '../accumulate/folded';
+import type { OdfKind } from '../dsp/features';
 import { useApp, type FreqScale, type Theme } from '../state/store';
 import { Segmented } from './Controls';
 
@@ -88,6 +89,18 @@ export function SettingsPanel() {
         <label className="check"><input type="checkbox" checked={s.spec.showRings} onChange={(e) => setSpec({ showRings: e.target.checked })} /> кольца клаве и атак вокруг спектра</label>
       </Field>
 
+      <h3>Анализ: экспериментальные варианты</h3>
+      <p className="hint">Для сравнения на реальной музыке. Нагрузку каждого варианта показывает «Диагностика → Нагрузка анализа». Подробно — исследование «Атаки и трекер» (ссылка в руководстве).</p>
+      <Field label="Функция атак (ODF)" hint="3 полосы — исходный вариант. LogFilt: ~80 полутоновых полос, логарифм, два нормированных канала (ниже и выше 250 Гц). SuperFlux: то же плюс подавление вибрато голоса и духовых.">
+        <Segmented<OdfKind> label="Функция атак" value={s.analysis.odf} onChange={(odf) => set({ analysis: { ...s.analysis, odf } })} options={[['bands3', '3 полосы'], ['logfilt', 'LogFilt'], ['superflux', 'SuperFlux']]} />
+      </Field>
+      <Field label="Шаг анализа" hint="5,8 мс — вдвое больше кадров: точнее по времени, но вдвое дороже.">
+        <Segmented<'normal' | 'fine'> label="Шаг анализа" value={s.analysis.hopMode} onChange={(hopMode) => set({ analysis: { ...s.analysis, hopMode } })} options={[['normal', '11,6 мс'], ['fine', '5,8 мс']]} />
+      </Field>
+      <Field label="Трекер" hint="Свёртка: поиск периода свёрткой восьмёрки + плавные часы (PLL). Bar-pointer: вероятностная модель «позиция в восьмёрке × темп», рисунок сальсы — внутри модели; сомнения хранятся как несколько гипотез, а не скачки.">
+        <Segmented<'fold' | 'barpointer'> label="Трекер" value={s.analysis.tracker} onChange={(tracker) => set({ analysis: { ...s.analysis, tracker } })} options={[['fold', 'Свёртка'], ['barpointer', 'Bar-pointer']]} />
+      </Field>
+
       <h3>Demo (синтетический сигнал)</h3>
       <Field label={`Темп: ${s.demo.bpm} BPM`}>
         <input type="range" min={80} max={240} step={1} value={s.demo.bpm} onChange={(e) => setDemo({ bpm: Number(e.target.value) })} />
@@ -144,7 +157,15 @@ export function DiagnosticsPanel() {
       <h3>Темп и фаза</h3>
       <dl>
         <dt>Часы</dt><dd>{snap.clock.mode} · {snap.clock.bpm.toFixed(2)} BPM · сдвиг {snap.clock.offset.toFixed(2)} доли</dd>
-        <dt>Трекер</dt><dd>{tr.locked ? 'захвачен' : 'поиск'} · {tr.bpm.toFixed(2)} BPM</dd>
+        <dt>Трекер</dt><dd>{tr.method === 'barpointer' ? 'bar-pointer' : 'свёртка'} · {tr.locked ? 'захвачен' : 'поиск'} · {tr.bpm.toFixed(2)} BPM</dd>
+        {tr.bp && (
+          <>
+            <dt>Bar-pointer</dt>
+            <dd>
+              сетка долей {(tr.bp.beatR * 100).toFixed(0)}% · «1» {(tr.bp.cycleR * 100).toFixed(0)}% <span className="muted">(12% — нет данных)</span> · темп {(tr.bp.tempoMass * 100).toFixed(0)}% · {tr.bp.states.toLocaleString('ru')} состояний
+            </dd>
+          </>
+        )}
         <dt>Уверенность</dt><dd>{LEVEL[tr.level]} <span className="muted">(сводно {(tr.confidence * 100).toFixed(0)}%)</span></dd>
         <dt>Чёткость ритма</dt><dd>×{tr.sharpness.toFixed(1)} <span className="muted">чётче шума (1 — ритма нет, ≥6 — надёжно)</span></dd>
         <dt>Отрыв от 2-й гипотезы</dt><dd>×{Number.isFinite(tr.margin) ? tr.margin.toFixed(2) : '∞'} <span className="muted">(≥1,6 — надёжно)</span></dd>

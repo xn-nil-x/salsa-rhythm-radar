@@ -23,7 +23,9 @@ cd "$(dirname "$0")/.."
 npm run build
 npm run -s guide
 cp docs/user-guide.html dist/guide.html
+npm run -s research
+cp docs/research/onsets.html dist/onsets.html
 
 "${SSH[@]}" "$VDS_USER@$VDS_HOST" "mkdir -p '$VDS_PATH'"
 rsync -az -e "${SSH[*]}" dist/ "$VDS_USER@$VDS_HOST:$VDS_PATH/"
-echo "Deployed to $VDS_USER@$VDS_HOST:$VDS_PATH (app: index.html, guide: guide.html)"
+echo "Deployed to $VDS_USER@$VDS_HOST:$VDS_PATH (app: index.html, guide: guide.html, research: onsets.html)"

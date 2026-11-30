@@ -18,18 +18,19 @@
  *             instead of being reset.
  */
 import { FFT, hann } from '../dsp/fft';
-import { FeatureExtractor, N_BANDS } from '../dsp/features';
+import { FeatureExtractor, type OdfKind, N_BANDS } from '../dsp/features';
 import { OnsetDetector } from '../dsp/onset';
 import { beatGrid, fold, refinePeriodByOnsets, searchCycle, type CycleSearch, type FoldOptions } from '../dsp/folding';
 import { FoldedSpectrogram, FrameHistory, foldOnsets, type AccumDisplay, type OnsetRecord } from '../accumulate/folded';
 import { PhosphorScreen } from '../accumulate/phosphor';
+import { BarPointer } from '../dsp/barpointer';
 import { patternPhases, getPattern } from '../rhythm/library';
 import { patternProfile } from '../rhythm/matching';
 import type { ClaveDirection } from '../rhythm/types';
 import { Transport } from './transport';
 import { clamp, frac, wrapHalf } from '../util/math';
 
-export const ALGORITHM_VERSION = 'srr-analysis-0.4.0';
+export const ALGORITHM_VERSION = 'srr-analysis-0.5.0';
 
 export type ClockMode = 'auto' | 'manual' | 'reference';
 
@@ -62,6 +63,12 @@ export interface EngineSettings {
    * 'tape' = the history refolded with exponential weights.
    */
   specRender: 'phosphor' | 'tape';
+  /** Onset detection function (docs/research/ONSETS.md). */
+  odf: OdfKind;
+  /** Analysis hop: 'normal' ≈ 11.6 ms, 'fine' ≈ 5.8 ms (twice the frames, finer phase). */
+  hopMode: 'normal' | 'fine';
+  /** Beat tracker: 'fold' = cycle folding + transport heuristics; 'barpointer' = Bayesian bar-pointer. */
+  tracker: 'fold' | 'barpointer';
 }
 
 export const DEFAULT_SETTINGS: EngineSettings = {
@@ -76,6 +83,9 @@ export const DEFAULT_SETTINGS: EngineSettings = {
   clave: '3-2',
   tapeMode: 'refold',
   specRender: 'phosphor',
+  odf: 'bands3',
+  hopMode: 'normal',
+  tracker: 'fold',
 };
 
 /** Number of event-density channels: one per band + combined. */
@@ -121,6 +131,10 @@ export interface TrackerState {
   /** Adaptive depth of the tempo fold, in cycles. */
   depthCycles: number;
   downbeat: 'auto' | 'user' | 'off';
+  /** Which tracker produced this state. */
+  method: 'fold' | 'barpointer';
+  /** Bar-pointer posterior concentration: beat grid (0..1), count 1 (0..1), tempo mass near the mode. */
+  bp: { beatR: number; cycleR: number; tempoMass: number; states: number } | null;
   /** Tracker vs reference clock (Demo only). */
   refPhaseErrorMs: number | null;
   refBpmError: number | null;
@@ -190,8 +204,8 @@ export function confidenceOf(s: CycleSearch | null): { level: ConfidenceLevel; v
 
 export class AnalysisEngine {
   readonly sr: number;
-  readonly hop: number;
-  readonly envRate: number;
+  hop: number;
+  envRate: number;
   readonly specN: number;
   readonly specHop: number;
   readonly angleBins = 256;
@@ -210,8 +224,8 @@ export class AnalysisEngine {
 
   private features: FeatureExtractor;
   private onsetDetectors: OnsetDetector[] = [];
-  private readonly envLen: number;
-  private readonly env: Float32Array;
+  private envLen: number;
+  private env: Float32Array;
   private envPos = 0;
   private envCount = 0;
   private envEndTime = 0;
@@ -260,11 +274,11 @@ export class AnalysisEngine {
   constructor(sampleRate: number, settings: Partial<EngineSettings> = {}) {
     this.sr = sampleRate;
     this.settings = { ...DEFAULT_SETTINGS, ...settings };
-    this.hop = sampleRate > 60000 ? 1024 : 512;
+    this.hop = this.hopFor(this.settings.hopMode);
     this.envRate = sampleRate / this.hop;
     this.specN = sampleRate > 60000 ? 4096 : 2048;
     this.specHop = this.specN / 2;
-    this.features = new FeatureExtractor(sampleRate, this.hop * 2);
+    this.features = this.makeFeatures();
     this.resetOnsetDetectors();
     this.envLen = Math.round(this.envRate * ENV_SECONDS);
     this.env = new Float32Array(this.envLen);
@@ -301,6 +315,109 @@ export class AnalysisEngine {
   /** Current analysis time: the newest sample. */
   get now(): number {
     return this.head < 0 ? 0 : this.head / this.sr;
+  }
+
+  private hopFor(mode: 'normal' | 'fine'): number {
+    const base = this.sr > 60000 ? 1024 : 512;
+    return mode === 'fine' ? base / 2 : base;
+  }
+
+  /** 'bands3' keeps its original 2-hop frame; the filterbank variants use a ~46 ms frame (Böck et al. 2012). */
+  private makeFeatures(): FeatureExtractor {
+    const kind = this.settings.odf;
+    const n = kind === 'bands3' ? this.hopFor('normal') * 2 : this.sr > 60000 ? 4096 : 2048;
+    return new FeatureExtractor(this.sr, n, kind, this.hop / this.sr);
+  }
+
+  /** Rebuild the onset front end after an ODF or hop change (history restarts). */
+  private rebuildFrontEnd(): void {
+    this.hop = this.hopFor(this.settings.hopMode);
+    this.envRate = this.sr / this.hop;
+    this.envLen = Math.round(this.envRate * ENV_SECONDS);
+    this.env = new Float32Array(this.envLen);
+    this.envPos = 0;
+    this.envCount = 0;
+    this.features = this.makeFeatures();
+    this.resetOnsetDetectors();
+    if (this.head >= 0) this.hopEnd = this.head + this.hop;
+    this.bp = null;
+    if (this.mode === 'auto') this.locked = false;
+    this.candPeriod = 0;
+  }
+
+  // ---------------------------------------------------------------- bar-pointer tracker
+
+  private bp: BarPointer | null = null;
+  private bpKey = '';
+  private readonly bpNorm = { m: 0, d: 1e-6, init: false };
+  private bpDownVotes = 0;
+  private bpEst: { beatR: number; cycleR: number; tempoMass: number } = { beatR: 0, cycleR: 0, tempoMass: 0 };
+  private bpHops = 0;
+  private bpBpm = 0;
+
+  private barPointer(): BarPointer {
+    const key = `${this.settings.bpmLo}|${this.settings.clave}|${this.envRate}|${this.settings.cycleBeats}`;
+    if (!this.bp || this.bpKey !== key) {
+      this.bp = new BarPointer(this.templates[this.settings.clave], { fps: this.envRate, bpmLo: this.settings.bpmLo, bpmHi: 2 * this.settings.bpmLo });
+      this.bpKey = key;
+    }
+    return this.bp;
+  }
+
+  /** One ODF frame into the bar-pointer; every ~0.1 s its estimate steers the transport. */
+  private stepBarPointer(odf: number, t: number): void {
+    const bp = this.barPointer();
+    // Normalise the ODF (running mean / mean deviation, ~2 s), half-wave.
+    const n = this.bpNorm;
+    const a = Math.min(1, this.hop / this.sr / 2);
+    if (!n.init) {
+      n.m = odf;
+      n.d = Math.abs(odf) + 1e-6;
+      n.init = true;
+    }
+    n.m += a * (odf - n.m);
+    n.d += a * (Math.abs(odf - n.m) - n.d);
+    const z = Math.max(0, (odf - n.m) / (n.d + 1e-9));
+    bp.step(z);
+    if (++this.bpHops < Math.round(this.envRate * 0.1)) return;
+    this.bpHops = 0;
+    const e = bp.estimate();
+    this.bpEst = e;
+    const tr = this.tracker;
+    if (this.mode !== 'auto') {
+      this.updateReferenceError(t);
+      return;
+    }
+    const wasLocked = this.locked;
+    this.locked = e.beatR > (wasLocked ? 0.3 : 0.5);
+    if (!this.locked) {
+      this.updateReferenceError(t);
+      return;
+    }
+    if (!wasLocked) {
+      // First lock: jump straight to the estimate.
+      tr.anchor(t, e.phase * this.settings.cycleBeats - tr.offset, e.bpm);
+      this.bpBpm = e.bpm;
+    } else {
+      // Tempo: smoothed posterior estimate (the grid is discrete; phase corrections absorb the rest).
+      this.bpBpm = this.bpBpm > 0 ? this.bpBpm + 0.15 * (e.bpm - this.bpBpm) : e.bpm;
+      if (Math.abs(this.bpBpm / tr.bpm - 1) > 0.001) tr.glideBpm(this.bpBpm);
+      const cb = this.settings.cycleBeats;
+      let d = e.phase * cb - tr.cycleBeatsAt(t);
+      d -= Math.round(d / cb) * cb;
+      const whole = Math.round(d);
+      // Small, partial corrections: the posterior mean wobbles frame to frame on real music.
+      const fracD = d - whole;
+      tr.setCorrection(Math.abs(fracD) > 0.02 ? 0.35 * fracD : 0);
+      // Whole beats = count 1 moved: follow only when count 1 itself is clear and persists.
+      if (whole !== 0 && this.settings.autoDownbeat && !this.userDownbeat && e.cycleR > 0.3) {
+        if (++this.bpDownVotes >= DOWNBEAT_VOTES * 3) {
+          tr.glideOffset((tr.offsetTarget ?? tr.offset) + whole);
+          this.bpDownVotes = 0;
+        }
+      } else this.bpDownVotes = 0;
+    }
+    this.updateReferenceError(t);
   }
 
   private cycleDur(): number {
@@ -430,6 +547,12 @@ export class AnalysisEngine {
     }
     if (s.autoDownbeat === true && !prev.autoDownbeat) this.userDownbeat = false;
     if (this.settings.cycleBeats !== prev.cycleBeats) this.phosphor.clear();
+    if (this.settings.odf !== prev.odf || this.settings.hopMode !== prev.hopMode) this.rebuildFrontEnd();
+    if (this.settings.tracker !== prev.tracker) {
+      this.bp = null;
+      if (this.mode === 'auto') this.locked = false;
+      this.candPeriod = 0;
+    }
     this.lastRebuild = -Infinity;
   }
 
@@ -478,7 +601,7 @@ export class AnalysisEngine {
   /** Forget the signal history (seek, source change). Clock and settings stay. */
   discontinuity(): void {
     this.head = -1;
-    this.features = new FeatureExtractor(this.sr, this.hop * 2);
+    this.features = this.makeFeatures();
     this.resetOnsetDetectors();
     this.env.fill(0);
     this.envCount = 0;
@@ -512,8 +635,7 @@ export class AnalysisEngine {
     this.rms += (f.rms - this.rms) * 0.1;
     for (let b = 0; b < N_BANDS; b++) this.bandEnergy[b] += (f.energy[b] - this.bandEnergy[b]) * 0.1;
 
-    let all = 0;
-    for (let b = 0; b < N_BANDS; b++) all += f.flux[b];
+    const all = f.odf;
 
     for (let ch = 0; ch < N_CHANNELS; ch++) {
       const o = this.onsetDetectors[ch].push(ch === CHANNEL_ALL ? all : f.flux[ch], t, dt);
@@ -539,7 +661,9 @@ export class AnalysisEngine {
     this.tracker.advance(t, dt);
     if (this.mode !== 'auto') this.fixedClock.advance(t, dt);
 
-    if (++this.hopsSinceTempo >= Math.round(this.envRate * 0.5)) {
+    if (this.settings.tracker === 'barpointer') {
+      this.stepBarPointer(all, t);
+    } else if (++this.hopsSinceTempo >= Math.round(this.envRate * 0.5)) {
       this.hopsSinceTempo = 0;
       this.updateTempo(t);
     }
@@ -902,8 +1026,11 @@ export class AnalysisEngine {
     }
     const onsets = this.pendingOnsets;
     this.pendingOnsets = [];
-    const conf = confidenceOf(this.locked ? this.lastSearch : null);
-    const lastConf = confidenceOf(this.lastSearch);
+    const isBp = this.settings.tracker === 'barpointer';
+    const e = this.bpEst;
+    const bpLevel: ConfidenceLevel = e.beatR >= 0.8 && e.cycleR >= 0.4 ? 'reliable' : e.beatR >= 0.6 ? 'likely' : e.beatR >= 0.4 ? 'weak' : 'none';
+    const conf = isBp ? { level: bpLevel, value: e.beatR, sharpness: 0, margin: 0 } : confidenceOf(this.locked ? this.lastSearch : null);
+    const lastConf = isBp ? conf : confidenceOf(this.lastSearch);
     return {
       algorithm: ALGORITHM_VERSION,
       time: this.now,
@@ -921,6 +1048,8 @@ export class AnalysisEngine {
         templateR: this.templateR,
         depthCycles: this.depthCycles,
         downbeat: !this.settings.autoDownbeat ? 'off' : this.userDownbeat ? 'user' : 'auto',
+        method: this.settings.tracker,
+        bp: isBp && this.bp ? { ...e, states: this.bp.states } : null,
         refPhaseErrorMs: this.refPhaseErrorMs,
         refBpmError: this.refBpmError,
       },

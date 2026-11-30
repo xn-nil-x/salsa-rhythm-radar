@@ -77,6 +77,7 @@ npm run demo-wav -- out.wav 180 3-2 30   # синтетический WAV для
 - [docs/PATTERNS.md](docs/PATTERNS.md) — проверка музыкальной корректности эталонов, источники.
 - [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) — метрики, находки и ограничения.
 - [docs/research/TEMPO.md](docs/research/TEMPO.md) — исследование: свёртка восьмёрки, фаза по рисунку, глубина наложения колец.
+- [docs/research/ONSETS.md](docs/research/ONSETS.md) — атаки и трекер на реальной музыке: обзор литературы (~30 источников), библиотеки, сравнение ODF (3 полосы / LogFilt / SuperFlux), шага анализа и трекеров (свёртка / bar-pointer). HTML: [онлайн](https://salsa-radar.89.124.65.229.nip.io/onsets.html). Сравнение: `npm run compare -- <аудиофайлы>`, разбор одной записи: `npm run analyze -- <файл>`.
 - [Salsa_Rhythm_Radar_TASK.md](Salsa_Rhythm_Radar_TASK.md) — исходное техническое задание.
 
 ## Лицензия

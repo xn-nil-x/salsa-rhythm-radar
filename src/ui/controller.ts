@@ -29,6 +29,9 @@ export function engineSettings(s: Settings) {
     autoDownbeat: s.autoDownbeat,
     tapeMode: s.tapeMode,
     specRender: s.spec.render,
+    odf: s.analysis.odf,
+    hopMode: s.analysis.hopMode,
+    tracker: s.analysis.tracker,
     clave: s.clave.dir,
   };
 }
