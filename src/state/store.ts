@@ -28,6 +28,8 @@ export interface Settings {
   spec: {
     /** 'phosphor' = CRT-like screen (v += (x - v)/N per sweep), 'tape' = refolded history. */
     render: 'phosphor' | 'tape';
+    /** FFT size multiplier: 1 = 2048 (21.5 Hz), 2 = 4096 (10.8 Hz), 4 = 8192 (5.4 Hz). */
+    fft: 1 | 2 | 4;
     display: AccumDisplay;
     scale: FreqScale;
     /** Radius where frequency 0 (or fLow on log scale) starts, fraction of the dial radius. */
@@ -60,7 +62,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoPhase: true,
   autoDownbeat: true,
   tapeMode: 'refold',
-  spec: { render: 'phosphor', display: 'power', scale: 'log', r0: 0.2, fmax: 5000, dbRange: 60, showRings: true },
+  spec: { render: 'phosphor', fft: 2, display: 'power', scale: 'log', r0: 0.2, fmax: 5000, dbRange: 60, showRings: true },
   demo: { bpm: 180, jitterMs: 0, dropProb: 0, noiseDb: -120, volume: 0.8 },
   theme: 'auto',
   analysis: { odf: 'bands3', hopMode: 'normal', tracker: 'fold' },
@@ -104,6 +106,8 @@ export interface LiveStats {
   mode: ClockMode;
   level: ConfidenceLevel;
   sharpness: number;
+  /** Bar-pointer beat-grid confidence (0..1), null for the folding tracker. */
+  gridR: number | null;
 }
 
 interface AppState {
@@ -142,7 +146,7 @@ export const useApp = create<AppState>((set, get) => {
     fileName: null,
     info: null,
     panel: 'none',
-    stats: { bpm: 0, confidence: 0, locked: false, mode: 'reference', level: 'none', sharpness: 0 },
+    stats: { bpm: 0, confidence: 0, locked: false, mode: 'reference', level: 'none', sharpness: 0, gridR: null },
     set: (p) => update({ ...get().settings, ...p }),
     setSpec: (p) => update({ ...get().settings, spec: { ...get().settings.spec, ...p } }),
     setDemo: (p) => update({ ...get().settings, demo: { ...get().settings.demo, ...p } }),

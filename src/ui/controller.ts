@@ -29,6 +29,7 @@ export function engineSettings(s: Settings) {
     autoDownbeat: s.autoDownbeat,
     tapeMode: s.tapeMode,
     specRender: s.spec.render,
+    specFft: s.spec.fft,
     odf: s.analysis.odf,
     hopMode: s.analysis.hopMode,
     tracker: s.analysis.tracker,

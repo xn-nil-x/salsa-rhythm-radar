@@ -73,6 +73,12 @@ export function SettingsPanel() {
       >
         <Segmented<AccumDisplay> label="Режим накопления" value={s.spec.display} onChange={(display) => setSpec({ display })} options={[['power', 'Мощность'], ['coherent', 'Когерентное'], ['coherence', 'Когерентность']]} />
       </Field>
+      <Field
+        label="Разрешение по частоте"
+        hint="Шаг по частоте: 21 Гц (окно 46 мс), 11 Гц (93 мс), 5 Гц (186 мс). Чем подробнее частоты, тем шире по углу размазан каждый удар; шаг по углу (кадр ~23 мс) не меняется. Смена разрешения начинает накопление заново."
+      >
+        <Segmented<1 | 2 | 4> label="Разрешение по частоте" value={s.spec.fft} onChange={(fft) => setSpec({ fft })} options={[[1, '21 Гц'], [2, '11 Гц'], [4, '5 Гц']]} />
+      </Field>
       <Field label="Шкала частот">
         <Segmented<FreqScale> label="Шкала частот" value={s.spec.scale} onChange={(scale) => setSpec({ scale })} options={[['log', 'Логарифм.'], ['linear', 'Линейная']]} />
       </Field>

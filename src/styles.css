@@ -63,7 +63,10 @@ h4 { font-size: 0.9rem; margin: 14px 0 4px; }
 .main-card { padding: 16px 14px; }
 
 .app-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
-.bpm { text-align: right; }
+.app-header > div:first-child { min-width: 0; }
+/* Fixed width: changing BPM text never reflows the title (no vertical jumps). */
+.bpm { text-align: right; flex: 0 0 10.5em; width: 10.5em; }
+.bpm-note > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bpm-value { font-size: 2.1rem; font-weight: 700; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
 .bpm-value.ok { color: var(--accent); }
 .bpm-value.weak { color: #c98f3e; }

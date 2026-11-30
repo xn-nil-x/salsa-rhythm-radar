@@ -7,7 +7,8 @@ declare const self: DedicatedWorkerGlobalScope;
 let engine: AnalysisEngine | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 
-const SNAPSHOT_MS = 66;
+// ~30 Hz: at 150 BPM one update is ~3.5° of the dial (one or two spectrum frames).
+const SNAPSHOT_MS = 33;
 
 function publish(): void {
   if (!engine) return;

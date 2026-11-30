@@ -24,7 +24,7 @@ function useEngineBridge() {
       const now = performance.now();
       if (now - last < 250) return;
       last = now;
-      useApp.getState().ui({ stats: { bpm: s.clock.bpm, confidence: s.tracker.confidence, locked: s.tracker.locked, mode: s.clock.mode, level: s.tracker.level, sharpness: s.tracker.sharpness } });
+      useApp.getState().ui({ stats: { bpm: s.clock.bpm, confidence: s.tracker.confidence, locked: s.tracker.locked, mode: s.clock.mode, level: s.tracker.level, sharpness: s.tracker.sharpness, gridR: s.tracker.bp?.beatR ?? null } });
     });
     return () => {
       unsubSettings();
@@ -36,10 +36,10 @@ function useEngineBridge() {
 function Header() {
   const running = useApp((s) => s.running);
   const stats = useApp((s) => s.stats);
-  const source = useApp((s) => s.settings.source);
-  const subtitle = source === 'live' ? 'Микрофон: анализ в реальном времени' : source === 'file' ? 'Анализ аудиофайла' : 'Demo: синтетические рисунки';
   let bpmText = '—';
+  // Two fixed lines under the number, so the header never changes height or reflows.
   let note = t('bpm');
+  let note2 = '\u00a0';
   let tone = '';
   if (running) {
     if (stats.mode === 'auto' && !stats.locked) note = t('searching');
@@ -47,7 +47,8 @@ function Header() {
       bpmText = stats.bpm.toFixed(stats.bpm < 100 ? 1 : 0);
       if (stats.mode === 'auto') {
         const lvl = { reliable: t('levelReliable'), likely: t('levelLikely'), weak: t('levelWeak'), none: t('levelNone') }[stats.level];
-        note = `${t('bpm')} · ${lvl} · ${t('clarity', { v: stats.sharpness.toFixed(1).replace('.', ',') })}`;
+        note = `${t('bpm')} · ${lvl}`;
+        note2 = stats.gridR !== null ? `сетка долей ${Math.round(stats.gridR * 100)}%` : t('clarity', { v: stats.sharpness.toFixed(1).replace('.', ',') });
         tone = stats.level === 'reliable' || stats.level === 'likely' ? 'ok' : 'weak';
       } else {
         note = stats.mode === 'reference' ? `${t('bpm')} · ${t('reference')}` : `${t('bpm')} · ${t('manual')}`;
@@ -59,12 +60,14 @@ function Header() {
     <header className="app-header">
       <div>
         <h1>{t('appTitle')}</h1>
-        <div className="muted">{subtitle}</div>
         <a className="small" href="guide.html" target="_blank" rel="noopener" title={t('guideHint')}>{t('guide')} ↗</a>
       </div>
       <div className="bpm">
         <div className={`bpm-value ${tone}`}>{bpmText}</div>
-        <div className="muted small" title={t('clarityHint')}>{note}</div>
+        <div className="muted small bpm-note" title={t('clarityHint')}>
+          <div>{note}</div>
+          <div>{note2}</div>
+        </div>
       </div>
     </header>
   );

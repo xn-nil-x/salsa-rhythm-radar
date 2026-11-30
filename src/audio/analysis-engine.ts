@@ -63,6 +63,13 @@ export interface EngineSettings {
    * 'tape' = the history refolded with exponential weights.
    */
   specRender: 'phosphor' | 'tape';
+  /**
+   * Frequency resolution of the polar spectrogram: FFT size multiplier (1 = 2048 at
+   * 44.1/48 kHz, 21.5 Hz bins; 2 = 4096, 10.8 Hz; 4 = 8192, 5.4 Hz). The frame step
+   * stays ~23 ms, so the angle resolution is unchanged; the longer window smears
+   * attacks over a wider angle.
+   */
+  specFft: 1 | 2 | 4;
   /** Onset detection function (docs/research/ONSETS.md). */
   odf: OdfKind;
   /** Analysis hop: 'normal' ≈ 11.6 ms, 'fine' ≈ 5.8 ms (twice the frames, finer phase). */
@@ -83,6 +90,7 @@ export const DEFAULT_SETTINGS: EngineSettings = {
   clave: '3-2',
   tapeMode: 'refold',
   specRender: 'phosphor',
+  specFft: 1,
   odf: 'bands3',
   hopMode: 'normal',
   tracker: 'fold',
@@ -206,8 +214,8 @@ export class AnalysisEngine {
   readonly sr: number;
   hop: number;
   envRate: number;
-  readonly specN: number;
-  readonly specHop: number;
+  specN = 2048;
+  specHop = 1024;
   readonly angleBins = 256;
   readonly densityBins = 128;
   settings: EngineSettings;
@@ -254,14 +262,14 @@ export class AnalysisEngine {
 
   // the "tape"
   private onsetHist: OnsetRecord[] = [];
-  private readonly frames: FrameHistory;
-  private spec: FoldedSpectrogram;
-  private phosphor: PhosphorScreen;
-  private readonly specFFT: FFT;
-  private readonly specWin: Float32Array;
-  private readonly specNorm: number;
-  private readonly specRe: Float64Array;
-  private readonly specIm: Float64Array;
+  private frames!: FrameHistory;
+  private spec!: FoldedSpectrogram;
+  private phosphor!: PhosphorScreen;
+  private specFFT!: FFT;
+  private specWin!: Float32Array;
+  private specNorm = 1;
+  private specRe!: Float64Array;
+  private specIm!: Float64Array;
   private lastRebuild = -Infinity;
 
   private pendingOnsets: ObservedOnset[] = [];
@@ -276,24 +284,11 @@ export class AnalysisEngine {
     this.settings = { ...DEFAULT_SETTINGS, ...settings };
     this.hop = this.hopFor(this.settings.hopMode);
     this.envRate = sampleRate / this.hop;
-    this.specN = sampleRate > 60000 ? 4096 : 2048;
-    this.specHop = this.specN / 2;
     this.features = this.makeFeatures();
     this.resetOnsetDetectors();
     this.envLen = Math.round(this.envRate * ENV_SECONDS);
     this.env = new Float32Array(this.envLen);
-    this.specFFT = new FFT(this.specN);
-    this.specWin = hann(this.specN);
-    let s = 0;
-    for (let i = 0; i < this.specN; i++) s += this.specWin[i];
-    this.specNorm = 2 / s;
-    this.specRe = new Float64Array(this.specN);
-    this.specIm = new Float64Array(this.specN);
-    // History keeps spectra up to 10 kHz so the display range can change without losing data.
-    const histBins = Math.min(this.specN / 2, Math.ceil(10000 / (sampleRate / this.specN)) + 1);
-    this.frames = new FrameHistory(Math.ceil((MAX_HISTORY * sampleRate) / this.specHop), histBins);
-    this.spec = new FoldedSpectrogram(this.angleBins, this.specBinsFor(this.settings.fmax));
-    this.phosphor = new PhosphorScreen(this.angleBins, this.spec.freqBins);
+    this.setupSpectrum();
     this.tracker.bpm = 1.5 * this.settings.bpmLo;
     this.templates = { '3-2': buildTemplate('3-2', FOLD_BINS), '2-3': buildTemplate('2-3', FOLD_BINS) };
   }
@@ -315,6 +310,30 @@ export class AnalysisEngine {
   /** Current analysis time: the newest sample. */
   get now(): number {
     return this.head < 0 ? 0 : this.head / this.sr;
+  }
+
+  /** (Re)build the spectrogram front end for the current FFT size; the tape restarts. */
+  private setupSpectrum(): void {
+    const base = this.sr > 60000 ? 4096 : 2048;
+    this.specN = base * this.settings.specFft;
+    // Fixed ~23 ms step whatever the window: the angle resolution does not change.
+    this.specHop = base / 2;
+    this.specFFT = new FFT(this.specN);
+    this.specWin = hann(this.specN);
+    let s = 0;
+    for (let i = 0; i < this.specN; i++) s += this.specWin[i];
+    this.specNorm = 2 / s;
+    this.specRe = new Float64Array(this.specN);
+    this.specIm = new Float64Array(this.specN);
+    // History keeps spectra up to 10 kHz so the display range can change without losing data;
+    // its length is capped by a ~32 MB budget (≈ 90 s at 2048, 50 s at 8192).
+    const histBins = Math.min(this.specN / 2, Math.ceil(10000 / (this.sr / this.specN)) + 1);
+    const frames = Math.min(Math.ceil((MAX_HISTORY * this.sr) / this.specHop), Math.floor(32e6 / (8 * histBins)));
+    this.frames = new FrameHistory(frames, histBins);
+    this.spec = new FoldedSpectrogram(this.angleBins, this.specBinsFor(this.settings.fmax));
+    this.phosphor = new PhosphorScreen(this.angleBins, this.spec.freqBins);
+    if (this.head >= 0) this.specEnd = this.head + this.specHop;
+    this.lastRebuild = -Infinity;
   }
 
   private hopFor(mode: 'normal' | 'fine'): number {
@@ -536,7 +555,8 @@ export class AnalysisEngine {
   updateSettings(s: Partial<EngineSettings>): void {
     const prev = this.settings;
     this.settings = { ...prev, ...s };
-    if (s.fmax !== undefined && this.specBinsFor(s.fmax) !== this.spec.freqBins) {
+    if (this.settings.specFft !== prev.specFft) this.setupSpectrum();
+    else if (s.fmax !== undefined && this.specBinsFor(s.fmax) !== this.spec.freqBins) {
       this.spec = new FoldedSpectrogram(this.angleBins, this.specBinsFor(s.fmax));
       this.phosphor = new PhosphorScreen(this.angleBins, this.spec.freqBins);
       this.lastRebuild = -Infinity;
@@ -1017,7 +1037,9 @@ export class AnalysisEngine {
         this.phosphor.render(this.settings.display, frac((this.beatsBias + c.offset) / this.settings.cycleBeats), spec);
       } else {
         // Refold the whole tape a few times per second: follows the clock smoothly.
-        if (this.now - this.lastRebuild > 0.2) {
+        // Without memory (only the last cycle) refold on every snapshot: otherwise the
+        // newest frames mix with the previous turn until the next refold.
+        if (this.settings.memoryCycles <= 1 || this.now - this.lastRebuild > 0.2) {
           this.spec.rebuild(this.frames, p);
           this.lastRebuild = this.now;
         }
