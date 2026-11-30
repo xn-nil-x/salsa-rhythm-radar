@@ -60,6 +60,7 @@ function Header() {
       <div>
         <h1>{t('appTitle')}</h1>
         <div className="muted">{subtitle}</div>
+        <a className="small" href="guide.html" target="_blank" rel="noopener" title={t('guideHint')}>{t('guide')} ↗</a>
       </div>
       <div className="bpm">
         <div className={`bpm-value ${tone}`}>{bpmText}</div>
@@ -111,6 +112,7 @@ export function App() {
           <div className="row gap">
             <button className={panel === 'settings' ? 'on' : ''} onClick={() => ui({ panel: panel === 'settings' ? 'none' : 'settings' })}>{t('settings')}</button>
             <button className={panel === 'diagnostics' ? 'on' : ''} onClick={() => ui({ panel: panel === 'diagnostics' ? 'none' : 'diagnostics' })}>{t('diagnostics')}</button>
+            <a className="button" href="guide.html" target="_blank" rel="noopener" title={t('guideHint')}>{t('guide')}</a>
           </div>
           {panel === 'settings' && <SettingsPanel />}
           {panel === 'diagnostics' && <DiagnosticsPanel />}
