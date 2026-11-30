@@ -73,7 +73,7 @@ export interface EngineSettings {
 
 export const DEFAULT_SETTINGS: EngineSettings = {
   cycleBeats: 8,
-  memoryCycles: 4,
+  memoryCycles: 3,
   display: 'power',
   dbRange: 60,
   bpmLo: 120,

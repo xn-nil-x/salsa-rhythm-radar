@@ -37,7 +37,7 @@ export function InfoSheet() {
           <dt>Частота</dt><dd>≈ {fmtHz(info.freq)}</dd>
           <dt>Позиция в цикле</dt><dd>{countName(info.phase * 8, s.cycleBeats)}</dd>
           <dt>Режим</dt><dd>{s.spec.display === 'power' ? 'мощность, фазо-синхронное усреднение' : s.spec.display === 'coherent' ? 'когерентное (комплексное) накопление' : 'когерентность |ΣX|² / Σ|X|²'}</dd>
-          <dt>Накоплено циклов</dt><dd>{snap?.cycles ?? 0} (память {s.memoryCycles})</dd>
+          <dt>Накоплено циклов</dt><dd>{snap?.cycles ?? 0} (память {s.memoryCycles - 1})</dd>
         </dl>
         <p className="muted small">Яркость — энергия спектра в этой фазе цикла, усреднённая по циклам с экспоненциальным забыванием. Частота не указывает на конкретный инструмент.</p>
       </>
@@ -87,7 +87,7 @@ export function InfoSheet() {
             <dt>Диапазон</dt><dd>{CHANNEL_BANDS[ch]}</dd>
             <dt>Данные</dt><dd>атаки (пики спектрального потока), накопленные в музыкальной фазе без квантизации</dd>
             <dt>Атак обнаружено</dt><dd>{snap?.stats.onsetCounts[ch] ?? 0}</dd>
-            <dt>Память</dt><dd>{s.memoryCycles <= 1 ? 'только текущий цикл' : `≈ ${s.memoryCycles} циклов, экспоненциальное забывание`}</dd>
+            <dt>Память</dt><dd>{s.memoryCycles <= 1 ? 'без накопления: только текущий цикл' : `${s.memoryCycles - 1} (точка сдвигается на 1/${s.memoryCycles} за оборот, экспоненциальное забывание)`}</dd>
             <dt>Синхронизация</dt><dd>{snap ? (snap.clock.mode === 'auto' ? (snap.tracker.locked ? `авто, уверенность ${Math.round(snap.tracker.confidence * 100)}%` : 'темп не найден — фаза недостоверна') : snap.clock.mode === 'reference' ? 'эталонный темп Demo' : 'ручная') : '—'}</dd>
           </dl>
           <p className="muted small">Прозрачность кольца отражает уверенность синхронизации: без захвата темпа положение атак в цикле не имеет смысла.</p>

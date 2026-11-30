@@ -18,6 +18,7 @@ export interface Settings {
   clave: ClaveChoice;
   dance: string;
   cycleBeats: 4 | 8;
+  /** Phosphor divisor N = 1 + memory label (0..8 shown): 1 = raw, no accumulation. */
   memoryCycles: number;
   autoPhase: boolean;
   /** Find count 1 automatically from the salsa rhythm template. */
@@ -45,7 +46,7 @@ export interface Settings {
   version: number;
 }
 
-const SETTINGS_VERSION = 3;
+const SETTINGS_VERSION = 4;
 
 export const DEFAULT_SETTINGS: Settings = {
   source: 'demo',
@@ -55,7 +56,7 @@ export const DEFAULT_SETTINGS: Settings = {
   clave: { family: 'son', dir: '3-2' },
   dance: 'salsa-on2-et',
   cycleBeats: 8,
-  memoryCycles: 4,
+  memoryCycles: 3,
   autoPhase: true,
   autoDownbeat: true,
   tapeMode: 'refold',
@@ -78,7 +79,9 @@ function load(): Settings {
     if (!s.version || s.version < 2) s.dance = 'salsa-on2-et';
     // v2 -> v3: memory is an integer 2..10 cycles (4/8/16/32 proved too sluggish).
     if (!s.version || s.version < 3) s.memoryCycles = 4;
-    if (typeof s.memoryCycles === 'number') s.memoryCycles = Math.min(10, Math.max(2, Math.round(s.memoryCycles)));
+    // v3 -> v4: memory scale 0..8 (N = 1..9); 0 = raw sonogram without accumulation.
+    if (s.version === 3) s.memoryCycles = 3;
+    if (typeof s.memoryCycles === 'number') s.memoryCycles = Math.min(9, Math.max(1, Math.round(s.memoryCycles)));
     s.version = SETTINGS_VERSION;
     return {
       ...DEFAULT_SETTINGS,
