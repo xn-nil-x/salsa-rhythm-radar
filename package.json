@@ -17,7 +17,11 @@
     "guide": "node scripts/build-guide.mjs",
     "analyze": "vite-node scripts/analyze-file.ts --",
     "compare": "vite-node scripts/compare-trackers.ts --",
-    "research": "node scripts/build-research.mjs"
+    "research": "node scripts/build-research.mjs",
+    "dataset-check": "vite-node scripts/dataset-check.ts --",
+    "eval": "vite-node scripts/eval-dataset.ts --",
+    "eval-zenodo": "vite-node scripts/eval-zenodo.ts --",
+    "zenodo-align": "vite-node scripts/zenodo-align.ts --"
   },
   "dependencies": {
     "react": "^18.3.1",

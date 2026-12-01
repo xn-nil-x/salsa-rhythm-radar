@@ -13,7 +13,7 @@ import { ALGORITHM_VERSION, type EngineSettings } from '../src/audio/analysis-en
 import { renderRhythm, type SynthLayer } from '../src/audio/synth';
 import { getPattern } from '../src/rhythm/library';
 import { wrapHalf } from '../src/util/math';
-import { analyzeSamples, decode, type Stability } from './analyze-file';
+import { analyzeSamples, decode, type Stability } from './lib/audio';
 
 type Cfg = Pick<EngineSettings, 'odf' | 'hopMode' | 'tracker'>;
 const CONFIGS: Cfg[] = [];
